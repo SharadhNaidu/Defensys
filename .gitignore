@@ -1,0 +1,41 @@
+# Virtual environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Ngrok config (contains auth token)
+ngrok.yml
+*.ngrok*
+
+# Known faces data (privacy)
+Face_Recongnition/data/known_faces/
+
+# Uploads folder
+webserver/uploads/
+
+# PlatformIO build files
+ESP32/GateServoBluetooth/.pio/
+.pio/
+
+# Large model files (download separately)
+Face_Recongnition/models/*.onnx
+Face_Recongnition/models/*.caffemodel
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment files
+.env
+*.env

@@ -1,0 +1,17 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="panel narrow">
+    <h1>Login</h1>
+    <form method="post" class="stack">
+        <label>
+            <span>Username</span>
+            <input type="text" name="username" autocomplete="username" required>
+        </label>
+        <label>
+            <span>Password</span>
+            <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit">Sign In</button>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,267 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Consolas, "Courier New", monospace;
+    background: #ffffff;
+    color: #111111;
+}
+
+a {
+    color: #111111;
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+.top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 2rem;
+    border-bottom: 2px solid #111111;
+}
+
+.brand {
+    font-weight: 700;
+    letter-spacing: 0.1em;
+}
+
+main {
+    padding: 2rem;
+}
+
+.panel {
+    margin-bottom: 2rem;
+    padding: 1.5rem;
+    border: 2px solid #111111;
+    background: #fafafa;
+}
+
+.panel.narrow {
+    max-width: 400px;
+    margin: 2rem auto;
+}
+
+.grid {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.grid.two {
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+.grid.three {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.card {
+    border: 2px solid #111111;
+    padding: 1rem;
+    background: #fff;
+}
+
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+label span {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.9rem;
+}
+
+input, button, textarea, select {
+    font-family: inherit;
+    font-size: 1rem;
+    padding: 0.5rem;
+    border: 2px solid #111111;
+    background: #fff;
+    color: #111111;
+}
+
+button {
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+button.secondary {
+    background: #f5f5f5;
+}
+
+button:hover {
+    background: #e0e0e0;
+}
+
+.flash-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1rem 0;
+}
+
+.flash {
+    border: 2px solid #111111;
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.flash.success {
+    background: #f0fff0;
+}
+
+.flash.error {
+    background: #fff0f0;
+}
+
+.flash.info {
+    background: #f0f0ff;
+}
+
+.camera-block {
+    border: 2px dashed #111111;
+    padding: 0.75rem;
+}
+
+.camera-preview {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #eee;
+}
+
+.camera-preview video,
+.camera-preview canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: none;
+}
+
+.camera-preview canvas {
+    display: none;
+}
+
+.camera-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.thumb {
+    width: 100%;
+    border: 2px solid #111111;
+    margin-bottom: 0.5rem;
+}
+
+.row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.row.wrap {
+    flex-wrap: wrap;
+}
+
+.button {
+    display: inline-block;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid #111111;
+}
+
+.timestamp {
+    font-size: 0.8rem;
+    color: #444;
+}
+
+.hint {
+    font-size: 0.85rem;
+    color: #555;
+}
+
+.live-feed {
+    margin-top: 1rem;
+    border: 2px dashed #111111;
+    padding: 0.5rem;
+}
+
+.live-feed-frame {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.live-feed-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border: 2px solid #111111;
+    background: #1a1a1a;
+}
+
+.gate-logs {
+    margin-top: 1.5rem;
+}
+
+.gate-logs h2 {
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #111111;
+}
+
+.gate-logs ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.gate-logs li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    border: 2px solid #111111;
+    padding: 0.6rem 0.75rem;
+    background: #fff;
+}
+
+.gate-logs li.face-unlock {
+    border-left: 4px solid #22c55e;
+    background: #f0fdf4;
+}
+
+.gate-logs li.manual-unlock {
+    border-left: 4px solid #3b82f6;
+    background: #eff6ff;
+}
+
+.gate-logs li .icon {
+    font-size: 1.2rem;
+}
+
+.gate-logs li .action {
+    color: #555;
+}
+
+.gate-logs li .timestamp {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: #666;
+}

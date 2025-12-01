@@ -1,0 +1,100 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="panel" data-gate-panel>
+    <h1>Defensys Gate</h1>
+    <div class="row wrap">
+        <button type="button" class="button" data-action="unlock-gate">Unlock Gate</button>
+        <button type="button" class="button" data-action="toggle-feed">Show Live Feed</button>
+        <button type="button" class="button secondary" data-action="refresh-logs">Refresh Logs</button>
+    </div>
+    <p class="hint" data-gate-status>Ready. Press unlock to send the signal or view the live camera.</p>
+    <div class="live-feed" data-live-feed hidden>
+        <div class="live-feed-frame">
+            <img data-live-feed-img data-feed-src="{{ url_for('video_feed') }}" alt="Live camera feed (from Face Recognition)">
+        </div>
+        <p class="hint">Live feed from Face Recognition system</p>
+    </div>
+    <div class="gate-logs" data-gate-logs>
+        <h2>Recent Gate Activity</h2>
+        {% if gate_logs %}
+        <ul>
+            {% for log in gate_logs %}
+            <li class="{% if 'face_recognition' in log.action %}face-unlock{% elif 'manual' in log.action %}manual-unlock{% endif %}">
+                {% if 'face_recognition' in log.action %}
+                <span class="icon">👤</span>
+                {% else %}
+                <span class="icon">🔑</span>
+                {% endif %}
+                <strong>{{ log.actor }}</strong>
+                <span class="action">→ {{ log.action.replace('_', ' ').title() }}</span>
+                <span class="timestamp">@ {{ log.created_at | datetimeformat }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="hint">No unlocks recorded yet.</p>
+        {% endif %}
+    </div>
+</section>
+<section class="panel">
+    <h1>Profiles</h1>
+    <div class="grid two">
+        <article class="card">
+            <h2>New profile</h2>
+            <form method="post" action="{{ url_for('create_profile') }}" enctype="multipart/form-data" class="stack" data-camera-form>
+                <label>
+                    <span>Name</span>
+                    <input type="text" name="name" required>
+                </label>
+                <label>
+                    <span>Upload photo</span>
+                    <input type="file" name="photo" accept="image/*">
+                </label>
+                <div class="camera-block" data-camera-block>
+                    <div class="camera-preview">
+                        <video autoplay playsinline muted></video>
+                        <canvas></canvas>
+                    </div>
+                    <input type="hidden" name="captured_image">
+                    <div class="camera-actions">
+                        <button type="button" data-action="capture">Capture frame</button>
+                        <button type="button" data-action="clear" class="secondary">Clear</button>
+                    </div>
+                    <p class="hint">Use the Pi camera for direct capture if no file is selected.</p>
+                </div>
+                <button type="submit">Save profile</button>
+            </form>
+        </article>
+        <article class="card">
+            <h2>Quick tips</h2>
+            <ul>
+                <li>Stay in good light before capturing.</li>
+                <li>Use the edit link to refresh names or photos later.</li>
+                <li>All text is rendered in Consolas for the monochrome brief.</li>
+            </ul>
+        </article>
+    </div>
+</section>
+<section class="panel">
+    <h2>Existing profiles</h2>
+    {% if profiles %}
+    <div class="grid three">
+        {% for profile in profiles %}
+        <article class="card">
+            <img src="{{ url_for('uploaded_file', filename=profile.image_path) }}" alt="{{ profile.name }}" class="thumb">
+            <h3>{{ profile.name }}</h3>
+            <p class="timestamp">Updated {{ profile.updated_at | datetimeformat }}</p>
+            <div class="row">
+                <a class="button" href="{{ url_for('edit_profile', profile_id=profile.id) }}">Edit</a>
+                <form method="post" action="{{ url_for('delete_profile', profile_id=profile.id) }}" onsubmit="return confirm('Delete this profile?');">
+                    <button type="submit" class="secondary">Delete</button>
+                </form>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p>No profiles yet. Add one above.</p>
+    {% endif %}
+</section>
+{% endblock %}
