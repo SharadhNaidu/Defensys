@@ -1,17 +1,21 @@
 {% extends "layout.html" %}
+{% block title %}Sign in — Defensys{% endblock %}
 {% block content %}
-<section class="panel narrow">
-    <h1>Login</h1>
-    <form method="post" class="stack">
-        <label>
-            <span>Username</span>
-            <input type="text" name="username" autocomplete="username" required>
-        </label>
-        <label>
-            <span>Password</span>
-            <input type="password" name="password" autocomplete="current-password" required>
-        </label>
-        <button type="submit">Sign In</button>
-    </form>
-</section>
+<div class="center-card">
+    <div class="card">
+        <h1 style="margin-bottom:4px">Sign in</h1>
+        <p class="hint" style="margin-bottom:20px">Defensys gate console</p>
+        <form method="post" class="form">
+            <div class="field">
+                <label class="field__label" for="username">Username</label>
+                <input id="username" type="text" name="username" autocomplete="username" required autofocus>
+            </div>
+            <div class="field">
+                <label class="field__label" for="password">Password</label>
+                <input id="password" type="password" name="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn btn--block">Continue</button>
+        </form>
+    </div>
+</div>
 {% endblock %}

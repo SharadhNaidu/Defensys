@@ -9,25 +9,22 @@
 
 // ==================== Configuration ====================
 static const char *kBtDeviceName = "DefensysGate";
-static const int kServoPin = 18;  // GPIO18 for servo
-static const int kClosedAngle = 10;
-static const int kOpenAngle = 90;
-static const uint32_t kHoldOpenMillis = 3500;
+static const int kServoPin = 18;
 
-// Keypad unlock code (auto-submits when complete)
+// Continuous rotation servo — detach to stop (no calibration needed)
+static const int kServoForward = 110;  // open direction
+static const int kServoReverse = 70;   // close direction
+static const uint32_t kTravelMs       = 600;  // ms to travel ~90°
+static const uint32_t kHoldOpenMillis = 4000; // hold open before auto-close
+
 static const char *kUnlockCode = "1234";
 static const int kCodeLength = 4;
-static const uint32_t kCodeTimeoutMillis = 5000;  // Reset after 5 sec of no input
+static const uint32_t kCodeTimeoutMillis = 5000;
 
-// Lockout settings
 static const int kMaxWrongAttempts = 3;
-static const uint32_t kLockoutMillis = 5 * 60 * 1000;  // 5 minutes lockout
+static const uint32_t kLockoutMillis = 5 * 60 * 1000;
 
 // ==================== Keypad Setup ====================
-// 4x4 Matrix Keypad wiring (adjust pins as needed for your setup)
-// ROW pins: GPIO 13, 12, 14, 27 (directly connect rows to these pins)
-// COL pins: GPIO 26, 25, 33, 32 (directly connect columns to these pins)
-
 const byte ROWS = 4;
 const byte COLS = 4;
 
@@ -38,9 +35,8 @@ char keys[ROWS][COLS] = {
   {'*', '0', '#', 'D'}
 };
 
-// ESP32 GPIO pins for keypad
-byte rowPins[ROWS] = {13, 12, 14, 27};  // Connect to keypad row pins
-byte colPins[COLS] = {26, 25, 33, 32};  // Connect to keypad column pins
+byte rowPins[ROWS] = {13, 12, 14, 27};
+byte colPins[COLS] = {26, 25, 33, 32};
 
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
@@ -50,23 +46,57 @@ Servo gateServo;
 unsigned long lastOpenCommand = 0;
 bool gateOpen = false;
 
-// Keypad code entry
 char enteredCode[10] = "";
 int codeIndex = 0;
 unsigned long lastKeyPress = 0;
 
-// Lockout tracking
 int wrongAttempts = 0;
 unsigned long lockoutStartTime = 0;
 bool isLockedOut = false;
 
+// ==================== LED Helpers ====================
+void blinkLed(int times, int onMs = 200, int offMs = 200)
+{
+  for (int i = 0; i < times; i++)
+  {
+    digitalWrite(LED_BUILTIN, HIGH);
+    delay(onMs);
+    digitalWrite(LED_BUILTIN, LOW);
+    if (i < times - 1) delay(offMs);
+  }
+}
+
+// ==================== BT Connection Callback ====================
+void btCallback(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
+{
+  if (event == ESP_SPP_SRV_OPEN_EVT)
+  {
+    // Client connected — blink twice then return to normal
+    Serial.println(F("[BT] Client connected"));
+    blinkLed(2, 200, 200);
+    // Restore LED to reflect actual gate state
+    digitalWrite(LED_BUILTIN, gateOpen ? HIGH : LOW);
+  }
+  else if (event == ESP_SPP_CLOSE_EVT)
+  {
+    Serial.println(F("[BT] Client disconnected"));
+  }
+}
+
 // ==================== Gate Control ====================
+void servoStop()
+{
+  gateServo.detach();  // cut PWM signal — CR servo truly stops, no calibration needed
+}
+
 void moveGate(bool open)
 {
-  int target = open ? kOpenAngle : kClosedAngle;
-  gateServo.write(target);
-  gateOpen = open;
   digitalWrite(LED_BUILTIN, open ? HIGH : LOW);
+  gateServo.attach(kServoPin, 544, 2400);
+  gateServo.write(open ? kServoForward : kServoReverse);
+  delay(kTravelMs);
+  servoStop();
+  gateOpen = open;
 }
 
 // ==================== Keypad Functions ====================
@@ -78,15 +108,11 @@ void resetCodeEntry()
 
 void checkLockout()
 {
-  if (isLockedOut)
+  if (isLockedOut && (millis() - lockoutStartTime) >= kLockoutMillis)
   {
-    unsigned long elapsed = millis() - lockoutStartTime;
-    if (elapsed >= kLockoutMillis)
-    {
-      isLockedOut = false;
-      wrongAttempts = 0;
-      Serial.println(F("[KEYPAD] Lockout expired - keypad unlocked"));
-    }
+    isLockedOut = false;
+    wrongAttempts = 0;
+    Serial.println(F("[KEYPAD] Lockout expired"));
   }
 }
 
@@ -94,122 +120,73 @@ unsigned long getRemainingLockoutSeconds()
 {
   if (!isLockedOut) return 0;
   unsigned long elapsed = millis() - lockoutStartTime;
-  if (elapsed >= kLockoutMillis) return 0;
-  return (kLockoutMillis - elapsed) / 1000;
+  return elapsed >= kLockoutMillis ? 0 : (kLockoutMillis - elapsed) / 1000;
 }
 
 void handleKeyPress(char key)
 {
   unsigned long now = millis();
-  
-  // Check if locked out
   checkLockout();
+
   if (isLockedOut)
   {
-    unsigned long remaining = getRemainingLockoutSeconds();
-    Serial.printf("[KEYPAD] LOCKED! %lu seconds remaining\n", remaining);
-    
-    // Flash LED rapidly to indicate lockout
-    for (int i = 0; i < 5; i++)
-    {
-      digitalWrite(LED_BUILTIN, HIGH);
-      delay(50);
-      digitalWrite(LED_BUILTIN, LOW);
-      delay(50);
-    }
+    Serial.printf("[KEYPAD] LOCKED! %lu seconds remaining\n", getRemainingLockoutSeconds());
+    blinkLed(5, 50, 50);
     return;
   }
-  
-  // Reset if timeout exceeded
+
   if (codeIndex > 0 && (now - lastKeyPress) > kCodeTimeoutMillis)
   {
     Serial.println(F("[KEYPAD] Timeout - code reset"));
     resetCodeEntry();
   }
-  
+
   lastKeyPress = now;
-  
-  // Handle special keys
+
   if (key == '*')
   {
-    // Clear/reset code
     resetCodeEntry();
     Serial.println(F("[KEYPAD] Code cleared"));
     return;
   }
-  else if (key == '#')
-  {
-    // Manual submit (optional, code auto-submits)
-    Serial.println(F("[KEYPAD] Manual submit"));
-    // Fall through to check
-  }
   else if (key >= '0' && key <= '9')
   {
-    // Add digit to code
     if (codeIndex < kCodeLength)
     {
       enteredCode[codeIndex++] = key;
       enteredCode[codeIndex] = '\0';
-      
-      // Show partial code (masked)
-      Serial.printf("[KEYPAD] Digit entered: ");
-      for (int i = 0; i < codeIndex; i++) Serial.print("*");
-      Serial.println();
+      Serial.printf("[KEYPAD] Digit %d entered\n", codeIndex);
     }
   }
-  else
+  else if (key != '#')
   {
-    // Ignore A, B, C, D keys
     return;
   }
-  
-  // Auto-submit when code length reached
+
   if (codeIndex == kCodeLength)
   {
     if (strcmp(enteredCode, kUnlockCode) == 0)
     {
-      Serial.println(F("[KEYPAD] ✓ Correct code - GATE OPENING"));
-      wrongAttempts = 0;  // Reset wrong attempts on success
+      Serial.println(F("[KEYPAD] Correct code - OPEN"));
+      wrongAttempts = 0;
       moveGate(true);
       lastOpenCommand = millis();
-      
-      // Notify via Bluetooth if connected
-      if (SerialBT.hasClient())
-      {
-        SerialBT.println(F("KEYPAD UNLOCK"));
-      }
+      if (SerialBT.hasClient()) SerialBT.println(F("KEYPAD UNLOCK"));
     }
     else
     {
       wrongAttempts++;
-      Serial.printf("[KEYPAD] ✗ Wrong code (attempt %d/%d)\n", wrongAttempts, kMaxWrongAttempts);
-      
-      // Check if should lockout
+      Serial.printf("[KEYPAD] Wrong code (%d/%d)\n", wrongAttempts, kMaxWrongAttempts);
       if (wrongAttempts >= kMaxWrongAttempts)
       {
         isLockedOut = true;
         lockoutStartTime = millis();
-        Serial.println(F("[KEYPAD] ⚠ TOO MANY ATTEMPTS - LOCKED FOR 5 MINUTES"));
-        
-        // Long LED flash to indicate lockout
-        for (int i = 0; i < 10; i++)
-        {
-          digitalWrite(LED_BUILTIN, HIGH);
-          delay(200);
-          digitalWrite(LED_BUILTIN, LOW);
-          delay(200);
-        }
+        Serial.println(F("[KEYPAD] LOCKED FOR 5 MINUTES"));
+        blinkLed(10, 200, 200);
       }
       else
       {
-        // Quick LED flash to indicate wrong code
-        for (int i = 0; i < 3; i++)
-        {
-          digitalWrite(LED_BUILTIN, HIGH);
-          delay(100);
-          digitalWrite(LED_BUILTIN, LOW);
-          delay(100);
-        }
+        blinkLed(3, 100, 100);
       }
     }
     resetCodeEntry();
@@ -217,7 +194,6 @@ void handleKeyPress(char key)
 }
 
 // ==================== Bluetooth Command Handler ====================
-
 void handleCommand(const String &cmd)
 {
   if (cmd.equalsIgnoreCase("OPEN"))
@@ -225,13 +201,13 @@ void handleCommand(const String &cmd)
     moveGate(true);
     lastOpenCommand = millis();
     SerialBT.println(F("ACK OPEN"));
-    Serial.println(F("[CMD] OPEN executed"));
+    Serial.println(F("[CMD] OPEN"));
   }
   else if (cmd.equalsIgnoreCase("CLOSE"))
   {
     moveGate(false);
     SerialBT.println(F("ACK CLOSE"));
-    Serial.println(F("[CMD] CLOSE executed"));
+    Serial.println(F("[CMD] CLOSE"));
   }
   else if (cmd.equalsIgnoreCase("PING"))
   {
@@ -247,19 +223,23 @@ void handleCommand(const String &cmd)
   }
 }
 
+// ==================== Setup ====================
 void setup()
 {
   pinMode(LED_BUILTIN, OUTPUT);
-  
-  // Allow allocation of all timers for servo
+  digitalWrite(LED_BUILTIN, LOW);
+
   ESP32PWM::allocateTimer(0);
   ESP32PWM::allocateTimer(1);
   ESP32PWM::allocateTimer(2);
   ESP32PWM::allocateTimer(3);
-  
-  gateServo.setPeriodHertz(50);  // Standard 50Hz servo
-  gateServo.attach(kServoPin, 500, 2400);  // Typical servo pulse width
-  moveGate(false);
+
+  gateServo.setPeriodHertz(50);
+  gateServo.attach(kServoPin, 544, 2400);
+  delay(50);
+  servoStop();  // detach immediately — CR servo stops, no drift
+  gateOpen = false;
+  digitalWrite(LED_BUILTIN, LOW);
 
   Serial.begin(115200);
   Serial.println();
@@ -270,36 +250,33 @@ void setup()
   if (!SerialBT.begin(kBtDeviceName))
   {
     Serial.println(F("Bluetooth init failed"));
-    while (true)
-    {
-      delay(1000);
-    }
+    while (true) delay(1000);
   }
-  Serial.print(F("Bluetooth: "));
-  Serial.println(kBtDeviceName);
-  Serial.println(F("Keypad: Ready (4 digits, auto-submit)"));
-  Serial.println(F("Lockout: 3 wrong attempts = 5 min lock"));
-  Serial.println(F("Servo: GPIO 18"));
+
+  SerialBT.register_callback(btCallback);
+
+  Serial.println(F("Bluetooth ready: DefensysGate"));
+  Serial.println(F("LED: slow blink = waiting for Pi, x2 = connected, solid = gate open"));
   Serial.println(F("============================================"));
-  Serial.println(F("Keypad Wiring:"));
-  Serial.println(F("  Rows -> GPIO 13, 12, 14, 27"));
-  Serial.println(F("  Cols -> GPIO 26, 25, 33, 32"));
-  Serial.println(F("============================================"));
+
+  // Slow blink while waiting for Pi to connect
+  xTaskCreate([](void *) {
+    while (!SerialBT.hasClient()) {
+      digitalWrite(LED_BUILTIN, HIGH); delay(800);
+      digitalWrite(LED_BUILTIN, LOW);  delay(800);
+    }
+    vTaskDelete(NULL);
+  }, "wait_bt", 1024, NULL, 1, NULL);
 }
 
+// ==================== Loop ====================
 void loop()
 {
-  // Check lockout status periodically
   checkLockout();
-  
-  // Check for keypad input
+
   char key = keypad.getKey();
-  if (key)
-  {
-    handleKeyPress(key);
-  }
-  
-  // Check for Bluetooth commands
+  if (key) handleKeyPress(key);
+
   if (SerialBT.available())
   {
     String incoming = SerialBT.readStringUntil('\n');
@@ -311,18 +288,13 @@ void loop()
     }
   }
 
-  // Auto-close gate after timeout
   if (gateOpen && (millis() - lastOpenCommand) > kHoldOpenMillis)
   {
     moveGate(false);
-    if (SerialBT.hasClient())
-    {
-      SerialBT.println(F("AUTO CLOSE"));
-    }
-    Serial.println(F("[AUTO] Gate closed after timeout"));
+    if (SerialBT.hasClient()) SerialBT.println(F("AUTO CLOSE"));
+    Serial.println(F("[AUTO] Gate closed"));
   }
-  
-  // Reset keypad code if timeout (only if not locked out)
+
   if (!isLockedOut && codeIndex > 0 && (millis() - lastKeyPress) > kCodeTimeoutMillis)
   {
     Serial.println(F("[KEYPAD] Timeout - code reset"));

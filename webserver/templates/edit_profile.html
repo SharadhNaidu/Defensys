@@ -1,36 +1,41 @@
 {% extends "layout.html" %}
+{% block title %}Edit profile — Defensys{% endblock %}
 {% block content %}
-<section class="panel">
-    <a class="button secondary" href="{{ url_for('dashboard') }}">Back</a>
-    <h1>Edit profile</h1>
-    <article class="card">
-        <form method="post" action="{{ url_for('update_profile', profile_id=profile.id) }}" enctype="multipart/form-data" class="stack" data-camera-form>
-            <label>
-                <span>Name</span>
-                <input type="text" name="name" value="{{ profile.name }}" required>
-            </label>
-            <div>
-                <span>Current photo</span>
-                <img src="{{ url_for('uploaded_file', filename=profile.image_path) }}" alt="{{ profile.name }}" class="thumb">
-            </div>
-            <label>
-                <span>Upload replacement</span>
-                <input type="file" name="photo" accept="image/*">
-            </label>
-            <div class="camera-block" data-camera-block>
-                <div class="camera-preview">
-                    <video autoplay playsinline muted></video>
-                    <canvas></canvas>
+<section class="tab-panel" data-tab-panel="faces" data-active>
+    <div class="section">
+        <div class="section__head">
+            <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard') }}">Back</a>
+            <span class="section__title">Edit Profile</span>
+        </div>
+        <div class="card">
+            <form method="post" action="{{ url_for('update_profile', profile_id=profile.id) }}" enctype="multipart/form-data" class="form" data-camera-form>
+                <div class="field">
+                    <label class="field__label" for="edit-name">Name</label>
+                    <input id="edit-name" type="text" name="name" value="{{ profile.name }}" required>
                 </div>
-                <input type="hidden" name="captured_image">
-                <div class="camera-actions">
-                    <button type="button" data-action="capture">Capture frame</button>
-                    <button type="button" data-action="clear" class="secondary">Clear</button>
+                <div class="field">
+                    <span class="field__label">Current photo</span>
+                    <img src="{{ url_for('uploaded_file', filename=profile.image_path) }}" alt="{{ profile.name }}" class="thumb">
                 </div>
-                <p class="hint">Capture replaces the current image once you save.</p>
-            </div>
-            <button type="submit">Save changes</button>
-        </form>
-    </article>
+                <div class="field">
+                    <label class="field__label" for="edit-photo">Upload replacement</label>
+                    <input id="edit-photo" type="file" name="photo" accept="image/*">
+                </div>
+                <div class="camera-block" data-camera-block>
+                    <div class="camera-preview">
+                        <video autoplay playsinline muted></video>
+                        <canvas></canvas>
+                    </div>
+                    <input type="hidden" name="captured_image">
+                    <div class="camera-actions">
+                        <button type="button" class="btn btn--ghost btn--sm" data-action="capture">Capture</button>
+                        <button type="button" class="btn btn--ghost btn--sm" data-action="clear">Reset</button>
+                    </div>
+                    <p class="hint" style="margin-top:6px">Capture replaces the current photo when you save.</p>
+                </div>
+                <button type="submit" class="btn btn--block">Save Changes</button>
+            </form>
+        </div>
+    </div>
 </section>
 {% endblock %}

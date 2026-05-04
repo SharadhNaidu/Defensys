@@ -1,105 +1,210 @@
 document.addEventListener("DOMContentLoaded", () => {
+  // ── Tab switching ──────────────────────────────────────────────────
+  const tabs = document.querySelectorAll('.tab[data-tab]');
+  const panels = document.querySelectorAll('.tab-panel[data-tab-panel]');
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.tab;
+      tabs.forEach((t) => t.setAttribute("aria-selected", t === tab ? "true" : "false"));
+      panels.forEach((p) => {
+        if (p.dataset.tabPanel === target) p.setAttribute("data-active", "");
+        else p.removeAttribute("data-active");
+      });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  });
+
   const gatePanel = document.querySelector("[data-gate-panel]");
-  if (!gatePanel) {
-    return;
-  }
+  if (!gatePanel) return;
 
-  const unlockBtn = gatePanel.querySelector('[data-action="unlock-gate"]');
-  const toggleBtn = gatePanel.querySelector('[data-action="toggle-feed"]');
-  const refreshLogsBtn = gatePanel.querySelector('[data-action="refresh-logs"]');
-  const statusEl = gatePanel.querySelector('[data-gate-status]');
-  const feedWrapper = gatePanel.querySelector('[data-live-feed]');
-  const feedImg = gatePanel.querySelector('[data-live-feed-img]');
-  const feedSrc = feedImg?.dataset.feedSrc || "";
-  const gateLogsEl = gatePanel.querySelector('[data-gate-logs]');
+  const unlockBtn       = document.querySelector('[data-action="unlock-gate"]');
+  const toggleFeedBtn   = document.querySelector('[data-action="toggle-feed"]');
+  const refreshLogsBtn  = document.querySelector('[data-action="refresh-logs"]');
+  const surveillanceBtn = document.querySelector('[data-action="toggle-surveillance"]');
+  const clearDetBtn     = document.querySelector('[data-action="clear-detections"]');
+  const statusEl        = document.querySelector('[data-gate-status]');
+  const feedWrapper     = document.querySelector('[data-live-feed]');
+  const feedImg         = document.querySelector('[data-live-feed-img]');
+  const feedSrc         = feedImg?.dataset.feedSrc || "";
+  const gateLogsEl      = document.querySelector('[data-gate-logs]');
+  const detectionsGrid  = document.querySelector('[data-detections-grid]');
+  const detectionsEmpty = document.querySelector('[data-detections-empty]');
+  const surveillanceLabel = document.querySelector('[data-surveillance-label]');
 
-  const setStatus = (message, isError = false) => {
-    if (!statusEl) return;
-    statusEl.textContent = message;
-    statusEl.style.color = isError ? "#b00020" : "#555";
+  // ── Toasts ─────────────────────────────────────────────────────────
+  const toastsEl = document.querySelector("[data-toasts]");
+  const toast = (msg, kind = "info") => {
+    if (!toastsEl) return;
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    toastsEl.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  };
+  const setStatus = (msg, isError = false) => {
+    if (statusEl) statusEl.textContent = msg;
+    if (isError) toast(msg, "error");
   };
 
+  // ── Surveillance pill (visual state mirror) ────────────────────────
+  const survPill = document.getElementById("surv-pill");
+  const renderSurvPill = (on) => {
+    if (!survPill) return;
+    survPill.textContent = on ? "Surveillance on" : "Surveillance off";
+    survPill.classList.toggle("warn", !!on);
+  };
+
+  // ── HTML escape helper ─────────────────────────────────────────────
+  const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<":"&lt;", ">":"&gt;", "&":"&amp;", '"':"&quot;" }[c]));
+
+  // ── Detections render ──────────────────────────────────────────────
+  const renderDetections = (dets) => {
+    if (!detectionsGrid) return;
+    if (!dets.length) {
+      detectionsGrid.innerHTML = "";
+      if (detectionsEmpty) detectionsEmpty.removeAttribute("hidden");
+      return;
+    }
+    if (detectionsEmpty) detectionsEmpty.setAttribute("hidden", "hidden");
+    detectionsGrid.innerHTML = dets.map((d) => `
+      <article class="det-card${d.is_known ? "" : " unknown"}">
+        <img src="/uploads/${esc(d.image_path)}" alt="${esc(d.name)}" loading="lazy">
+        <div class="det-meta">
+          <span class="det-name">${esc(d.name)}</span>
+          <span class="det-time">${esc(d.formatted_time)}</span>
+        </div>
+      </article>`).join("");
+  };
+
+  // ── Logs render ────────────────────────────────────────────────────
+  const renderLogs = (logs) => {
+    if (!gateLogsEl) return;
+    if (!logs.length) {
+      gateLogsEl.innerHTML = '<p class="empty">No unlocks recorded yet.</p>';
+      return;
+    }
+    const rows = logs.map((log) => {
+      const kind = log.is_face ? "face" : (String(log.action).includes("manual") ? "manual" : "");
+      const action = String(log.action).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      return `
+        <div class="log-row ${kind}">
+          <span></span>
+          <div class="log-row__main">
+            <div class="log-row__actor">${esc(log.actor)}</div>
+            <div class="log-row__action">${esc(action)}</div>
+          </div>
+          <div class="log-row__time">${esc(log.formatted_time)}</div>
+        </div>`;
+    }).join("");
+    gateLogsEl.innerHTML = `<div class="log-list">${rows}</div>`;
+  };
+
+  // ── Fetch helpers ──────────────────────────────────────────────────
   const refreshLogs = async () => {
     try {
-      const response = await fetch("/api/gate/logs");
-      const logs = await response.json();
-      
-      if (!gateLogsEl) return;
-      
-      let html = '<h2>Recent Gate Activity</h2>';
-      if (logs.length > 0) {
-        html += '<ul>';
-        for (const log of logs) {
-          const liClass = log.is_face ? 'face-unlock' : (log.action.includes('manual') ? 'manual-unlock' : '');
-          const icon = log.is_face ? '👤' : '🔑';
-          const actionText = log.action.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-          html += `
-            <li class="${liClass}">
-              <span class="icon">${icon}</span>
-              <strong>${log.actor}</strong>
-              <span class="action">→ ${actionText}</span>
-              <span class="timestamp">@ ${log.formatted_time}</span>
-            </li>
-          `;
-        }
-        html += '</ul>';
-      } else {
-        html += '<p class="hint">No unlocks recorded yet.</p>';
-      }
-      
-      gateLogsEl.innerHTML = html;
-      setStatus(`Logs refreshed at ${new Date().toLocaleTimeString()}`);
-    } catch (err) {
-      console.error('Failed to refresh logs:', err);
-      setStatus('Failed to refresh logs', true);
-    }
+      const r = await fetch("/api/gate/logs");
+      renderLogs(await r.json());
+    } catch (err) { console.error("logs:", err); }
+  };
+  const refreshDetections = async () => {
+    try {
+      const r = await fetch("/api/detections");
+      renderDetections(await r.json());
+    } catch (err) { console.error("detections:", err); }
   };
 
+  // ── Unlock ─────────────────────────────────────────────────────────
   unlockBtn?.addEventListener("click", async () => {
-    if (!unlockBtn) return;
     unlockBtn.disabled = true;
-    setStatus("Sending unlock signal...");
+    setStatus("Sending unlock signal…");
     try {
-      const response = await fetch("/gate/unlock", {
-        method: "POST",
-        headers: {
-          "X-Requested-With": "fetch",
-        },
-      });
-      const data = await response.json();
-      if (response.ok && data.status === "ok") {
-        setStatus(data.message || "Gate unlocking signal sent.");
-        // Refresh logs after successful unlock
+      const r = await fetch("/gate/unlock", { method: "POST", headers: { "X-Requested-With": "fetch" } });
+      const data = await r.json();
+      if (r.ok && data.status === "ok") {
+        setStatus(data.message || "Gate unlocking.");
+        toast("Gate unlocked", "success");
         setTimeout(refreshLogs, 1000);
       } else {
         setStatus(data.message || "Failed to unlock gate.", true);
       }
     } catch (err) {
-      console.error(err);
-      setStatus("Network error while unlocking gate.", true);
+      setStatus("Network error while unlocking.", true);
     } finally {
       unlockBtn.disabled = false;
     }
   });
 
-  toggleBtn?.addEventListener("click", () => {
+  // ── Live feed toggle (also pauses when hidden) ─────────────────────
+  const showFeed = () => {
+    if (!feedWrapper || !feedImg || !feedSrc) return;
+    feedImg.src = `${feedSrc}?t=${Date.now()}`;
+    feedWrapper.removeAttribute("hidden");
+    if (toggleFeedBtn) toggleFeedBtn.textContent = "Hide";
+  };
+  const hideFeed = () => {
     if (!feedWrapper || !feedImg) return;
-    const hidden = feedWrapper.hasAttribute("hidden");
-    if (hidden) {
-      if (feedSrc) {
-        feedImg.src = `${feedSrc}?t=${Date.now()}`;
-      }
-      feedWrapper.removeAttribute("hidden");
-      toggleBtn.textContent = "Hide Live Feed";
-    } else {
-      feedWrapper.setAttribute("hidden", "hidden");
-      feedImg.removeAttribute("src");
-      toggleBtn.textContent = "Show Live Feed";
+    feedWrapper.setAttribute("hidden", "hidden");
+    feedImg.removeAttribute("src");
+    if (toggleFeedBtn) toggleFeedBtn.textContent = "Show";
+  };
+  toggleFeedBtn?.addEventListener("click", () => {
+    if (feedWrapper?.hasAttribute("hidden")) showFeed(); else hideFeed();
+  });
+
+  // ── Refresh logs button ────────────────────────────────────────────
+  refreshLogsBtn?.addEventListener("click", () => {
+    refreshLogs();
+    toast("Activity refreshed", "info");
+  });
+
+  // ── Surveillance toggle ────────────────────────────────────────────
+  surveillanceBtn?.addEventListener("click", async () => {
+    surveillanceBtn.disabled = true;
+    try {
+      const r = await fetch("/api/config/surveillance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      const on = !!data.surveillance_mode;
+      surveillanceBtn.dataset.state = on ? "1" : "0";
+      if (surveillanceLabel) surveillanceLabel.textContent = on ? "ON" : "OFF";
+      renderSurvPill(on);
+      toast(`Surveillance ${on ? "enabled" : "disabled"}`, "info");
+    } catch (err) {
+      toast("Failed to toggle surveillance", "error");
+    } finally {
+      surveillanceBtn.disabled = false;
     }
   });
 
-  refreshLogsBtn?.addEventListener("click", refreshLogs);
+  // ── Clear detections ───────────────────────────────────────────────
+  clearDetBtn?.addEventListener("click", async () => {
+    if (!confirm("Delete all detection records and snapshots?")) return;
+    try {
+      await fetch("/api/detections/clear", { method: "POST" });
+      await refreshDetections();
+      toast("Detections cleared", "info");
+    } catch (err) {
+      toast("Failed to clear detections", "error");
+    }
+  });
 
-  // Auto-refresh logs every 10 seconds
-  setInterval(refreshLogs, 10000);
+  // ── Page Visibility-aware polling (saves CPU & bandwidth) ──────────
+  const visible = () => !document.hidden;
+  setInterval(() => visible() && refreshLogs(),       12000);
+  setInterval(() => visible() && refreshDetections(),  6000);
+
+  // Pause MJPEG when tab hidden, resume when shown (if it was open)
+  let feedWasOpen = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      feedWasOpen = !feedWrapper?.hasAttribute("hidden");
+      if (feedWasOpen) hideFeed();
+    } else if (feedWasOpen) {
+      showFeed();
+      feedWasOpen = false;
+    }
+  });
 });

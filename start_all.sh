@@ -7,12 +7,19 @@
 
 cd "$(dirname "$0")"
 
-export BT_DEVICE_ADDR="68:25:DD:33:CD:D6"
+export BT_DEVICE_ADDR="40:91:51:FD:FC:F2"
 export DISPLAY=:0
 
 echo "=================================="
 echo "  Defensys Gate System Startup"
 echo "=================================="
+
+# Check Cloudflare tunnel
+if systemctl is-active --quiet cloudflared; then
+    echo "[✓] Cloudflare Tunnel active"
+else
+    echo "[!] WARNING: cloudflared not running (sudo systemctl start cloudflared)"
+fi
 
 # Kill any existing processes
 echo "[*] Stopping existing services..."
@@ -62,8 +69,9 @@ echo "=================================="
 echo "  All Services Started!"
 echo "=================================="
 echo "  Gate Service:     PID $GATE_PID  (http://localhost:5050)"
-echo "  Webserver:        PID $WEB_PID   (http://localhost:5000)"
+echo "  Webserver:        PID $WEB_PID   (http://localhost:8000)"
 echo "  Face Recognition: PID $FACE_PID"
+echo "  Remote Access:    via Cloudflare Tunnel (CF dashboard)"
 echo ""
 echo "Press Ctrl+C to stop all services"
 echo "=================================="

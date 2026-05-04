@@ -7,7 +7,7 @@
 #endif
 
 static constexpr const char *kBtDeviceName = "DefensysGate";
-static constexpr int kServoPin = 18;  // GPIO18 as requested
+static constexpr int kServoPin = 18;
 static constexpr int kClosedAngle = 10;
 static constexpr int kOpenAngle = 90;
 static constexpr uint32_t kHoldOpenMillis = 3500;
@@ -17,10 +17,37 @@ Servo gateServo;
 unsigned long lastOpenCommand = 0;
 bool gateOpen = false;
 
+// ==================== LED Helpers ====================
+void blinkLed(int times, int onMs = 200, int offMs = 200)
+{
+  for (int i = 0; i < times; i++)
+  {
+    digitalWrite(LED_BUILTIN, HIGH);
+    delay(onMs);
+    digitalWrite(LED_BUILTIN, LOW);
+    if (i < times - 1) delay(offMs);
+  }
+}
+
+// ==================== BT Connection Callback ====================
+void btCallback(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
+{
+  if (event == ESP_SPP_SRV_OPEN_EVT)
+  {
+    Serial.println(F("[BT] Client connected"));
+    blinkLed(2, 200, 200);
+    digitalWrite(LED_BUILTIN, gateOpen ? HIGH : LOW);
+  }
+  else if (event == ESP_SPP_CLOSE_EVT)
+  {
+    Serial.println(F("[BT] Client disconnected"));
+  }
+}
+
+// ==================== Gate Control ====================
 void moveGate(bool open)
 {
-  int target = open ? kOpenAngle : kClosedAngle;
-  gateServo.write(target);
+  gateServo.write(open ? kOpenAngle : kClosedAngle);
   gateOpen = open;
   digitalWrite(LED_BUILTIN, open ? HIGH : LOW);
 }
@@ -55,22 +82,22 @@ void handleCommand(const String &cmd)
 void setup()
 {
   pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
+
   gateServo.attach(kServoPin);
   moveGate(false);
 
   Serial.begin(115200);
-  Serial.println();
   Serial.println(F("[DefensysGate] Booting"));
 
   if (!SerialBT.begin(kBtDeviceName))
   {
     Serial.println(F("Bluetooth init failed"));
-    while (true)
-    {
-      delay(1000);
-    }
+    while (true) delay(1000);
   }
-  Serial.println(F("Bluetooth device ready"));
+
+  SerialBT.register_callback(btCallback);
+  Serial.println(F("Bluetooth ready — LED blinks x2 on connect"));
 }
 
 void loop()

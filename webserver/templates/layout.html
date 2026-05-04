@@ -2,33 +2,67 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Defensys Console</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#111111" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Defensys">
+    <meta name="format-detection" content="telephone=no">
+    <title>{% block title %}Defensys{% endblock %}</title>
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
     <script defer src="{{ url_for('static', filename='js/capture.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 </head>
 <body>
-    <header class="top-bar">
-        <div class="brand">Defensys Console</div>
-        {% if session.get('user') %}
-        <nav>
-            <a href="{{ url_for('dashboard') }}">Profiles</a>
-            <a href="{{ url_for('logout') }}">Logout</a>
-        </nav>
-        {% endif %}
+{% set authed = session.get('user') %}
+<div class="app">
+    {% if authed %}
+    <header class="app__header">
+        <div class="brand">
+            <img class="brand-mark" src="{{ url_for('static', filename='icons/icon.svg') }}" alt="">DEFENSYS
+        </div>
+        <div class="header-actions">
+            <a href="{{ url_for('logout') }}">Sign out</a>
+        </div>
     </header>
-    <main>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-            <ul class="flash-list">
-                {% for category, message in messages %}
-                <li class="flash {{ category }}">{{ message }}</li>
-                {% endfor %}
-            </ul>
-            {% endif %}
-        {% endwith %}
+    <nav class="app__tabbar" role="tablist" aria-label="Sections">
+        <button class="tab" role="tab" aria-selected="true" data-tab="gate">
+            <svg class="tab__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6z"/><path d="M14.5 12h.01" stroke-linecap="round"/></svg>
+            <span>Gate</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="faces">
+            <svg class="tab__glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 19c1.4-3 4.2-5 7-5s5.6 2 7 5"/></svg>
+            <span>Faces</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="activity">
+            <svg class="tab__glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke-linecap="round"/></svg>
+            <span>Activity</span>
+        </button>
+    </nav>
+    {% endif %}
+    <main class="app__main">
         {% block content %}{% endblock %}
     </main>
+</div>
+<div class="toasts" data-toasts>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="toast {{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+</div>
+<script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+        window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    }
+    // Auto-dismiss server-rendered toasts
+    document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('.toast').forEach((t) => setTimeout(() => t.remove(), 4000));
+    });
+</script>
 </body>
 </html>

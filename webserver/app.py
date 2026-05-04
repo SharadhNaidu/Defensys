@@ -38,8 +38,24 @@ from werkzeug.utils import secure_filename
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
+DETECTION_DIR = UPLOAD_DIR / "detections"
 DB_PATH = BASE_DIR / "database.db"
+CONFIG_PATH = BASE_DIR / "config.json"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+DETECTION_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_config() -> dict:
+    if not CONFIG_PATH.exists():
+        return {"surveillance_mode": False}
+    try:
+        return json.loads(CONFIG_PATH.read_text())
+    except Exception:
+        return {"surveillance_mode": False}
+
+
+def save_config(cfg: dict) -> None:
+    CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
 
 ADMIN_USER = "admin"
 ADMIN_PASS = "admin123"
@@ -52,8 +68,9 @@ BT_TIMEOUT = float(os.getenv("BT_TIMEOUT", "4.0"))
 FACE_STREAM_URL = os.getenv("FACE_STREAM_URL", "http://127.0.0.1:5051/video")
 
 # Ngrok configuration
-NGROK_AUTH_TOKEN = os.getenv("NGROK_AUTH_TOKEN", "36BsiY718Trzlo6g4gIJQaAfe9v_69W6DG3WLYvKfbYSAySQb")
-NGROK_ENABLED = os.getenv("NGROK_ENABLED", "1").lower() in ("1", "true", "yes")
+NGROK_AUTH_TOKEN = os.getenv("NGROK_AUTH_TOKEN", "")
+NGROK_DOMAIN     = os.getenv("NGROK_DOMAIN", "ileen-comprizable-haphazardly.ngrok-free.dev")
+NGROK_ENABLED    = os.getenv("NGROK_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 def metadata_path(filename: str) -> Path:
@@ -103,6 +120,15 @@ class GateLog:
     actor: str
     action: str
     created_at: float
+
+
+@dataclass
+class Detection:
+    id: int
+    name: str
+    image_path: str
+    confidence: float
+    detected_at: float
 
 
 import urllib.request
@@ -191,6 +217,17 @@ class ProfileStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS detections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    image_path TEXT NOT NULL,
+                    confidence REAL NOT NULL DEFAULT 0,
+                    detected_at REAL NOT NULL
+                )
+                """
+            )
 
     def list_profiles(self) -> Iterable[Profile]:
         with self._connect() as conn:
@@ -247,6 +284,35 @@ class ProfileStore:
                 (limit,),
             ).fetchall()
         return [GateLog(**dict(row)) for row in rows]
+
+    def add_detection(self, name: str, image_path: str, confidence: float) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO detections (name, image_path, confidence, detected_at) VALUES (?, ?, ?, ?)",
+                (name, image_path, confidence, time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def list_detections(self, limit: int = 30) -> Iterable[Detection]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, image_path, confidence, detected_at FROM detections ORDER BY detected_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [Detection(**dict(row)) for row in rows]
+
+    def clear_detections(self) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute("SELECT image_path FROM detections")
+            paths = [r[0] for r in cursor.fetchall()]
+            conn.execute("DELETE FROM detections")
+        # Delete files too
+        for rel in paths:
+            try:
+                (UPLOAD_DIR / rel).unlink(missing_ok=True)
+            except Exception:
+                pass
+        return len(paths)
 
 
 def create_app() -> Flask:
@@ -322,7 +388,15 @@ def create_app() -> Flask:
     def dashboard() -> Response:
         profiles = list(store.list_profiles())
         logs = list(store.list_gate_logs())
-        return render_template("dashboard.html", profiles=profiles, gate_logs=logs)
+        detections = list(store.list_detections(limit=30))
+        cfg = load_config()
+        return render_template(
+            "dashboard.html",
+            profiles=profiles,
+            gate_logs=logs,
+            detections=detections,
+            surveillance_on=bool(cfg.get("surveillance_mode")),
+        )
 
     @app.post("/profiles")
     @login_required
@@ -388,6 +462,13 @@ def create_app() -> Flask:
     def uploaded_file(filename: str) -> Response:
         return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
 
+    @app.get("/sw.js")
+    def service_worker() -> Response:
+        # Served from root so its scope covers the whole site, not just /static/.
+        resp = send_from_directory(app.static_folder, "js/sw.js", mimetype="application/javascript")
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     @app.post("/api/gate/log")
     def api_gate_log() -> Response:
         """API endpoint for face recognition to log gate events (no auth required)."""
@@ -407,6 +488,73 @@ def create_app() -> Flask:
                 status=500,
                 mimetype="application/json"
             )
+
+    @app.get("/api/config")
+    def api_config() -> Response:
+        """Public config endpoint — face_gate.py polls this."""
+        return Response(json.dumps(load_config()), mimetype="application/json")
+
+    @app.post("/api/config/surveillance")
+    @login_required
+    def api_toggle_surveillance() -> Response:
+        cfg = load_config()
+        body = request.get_json(silent=True) or {}
+        if "enabled" in body:
+            cfg["surveillance_mode"] = bool(body["enabled"])
+        else:
+            cfg["surveillance_mode"] = not cfg.get("surveillance_mode", False)
+        save_config(cfg)
+        return Response(json.dumps(cfg), mimetype="application/json")
+
+    @app.post("/api/detection/log")
+    def api_detection_log() -> Response:
+        """Receive a detection from face_gate.py — base64 image + metadata."""
+        cfg = load_config()
+        if not cfg.get("surveillance_mode"):
+            return Response(json.dumps({"status": "off"}), mimetype="application/json")
+        try:
+            data = request.get_json() or {}
+            name = data.get("name", "Unknown")
+            confidence = float(data.get("confidence", 0.0))
+            image_b64 = data.get("image_b64", "")
+            if not image_b64:
+                return Response(json.dumps({"status": "error", "message": "no image"}),
+                                status=400, mimetype="application/json")
+            img_bytes = base64.b64decode(image_b64)
+            stamp = int(time.time() * 1000)
+            safe_name = secure_filename(name) or "Unknown"
+            filename = f"{stamp}_{safe_name}.jpg"
+            (DETECTION_DIR / filename).write_bytes(img_bytes)
+            rel_path = f"detections/{filename}"
+            det_id = store.add_detection(name, rel_path, confidence)
+            return Response(json.dumps({"status": "ok", "id": det_id}), mimetype="application/json")
+        except Exception as e:
+            return Response(json.dumps({"status": "error", "message": str(e)}),
+                            status=500, mimetype="application/json")
+
+    @app.get("/api/detections")
+    @login_required
+    def api_detections() -> Response:
+        dets = list(store.list_detections(limit=60))
+        out = [
+            {
+                "id": d.id,
+                "name": d.name,
+                "image_path": d.image_path,
+                "confidence": d.confidence,
+                "detected_at": d.detected_at,
+                "formatted_time": datetime.fromtimestamp(d.detected_at).strftime("%Y-%m-%d %H:%M:%S"),
+                "is_known": d.name != "Unknown",
+            }
+            for d in dets
+        ]
+        return Response(json.dumps(out), mimetype="application/json")
+
+    @app.post("/api/detections/clear")
+    @login_required
+    def api_clear_detections() -> Response:
+        n = store.clear_detections()
+        return Response(json.dumps({"status": "ok", "deleted": n}), mimetype="application/json")
 
     @app.get("/api/gate/logs")
     @login_required
@@ -456,9 +604,9 @@ def create_app() -> Flask:
             req = urllib.request.Request(FACE_STREAM_URL)
             response = urllib.request.urlopen(req, timeout=5)
             
-            # Stream the data through
+            # Stream the data through — large chunks to reduce read() overhead
             while True:
-                chunk = response.read(4096)
+                chunk = response.read(32768)
                 if not chunk:
                     break
                 yield chunk
@@ -512,22 +660,22 @@ app = create_app()
 
 
 def start_ngrok(port: int) -> str:
-    """Start ngrok tunnel and return public URL."""
     conf.get_default().auth_token = NGROK_AUTH_TOKEN
-    public_url = ngrok.connect(port, "http").public_url
+    opts = {"proto": "http"}
+    if NGROK_DOMAIN:
+        opts["domain"] = NGROK_DOMAIN
+    tunnel = ngrok.connect(port, **opts)
+    public_url = tunnel.public_url
     print("\n" + "=" * 60)
     print("  DEFENSYS GATE CONTROL SYSTEM")
     print("=" * 60)
     print(f"  Local URL:  http://127.0.0.1:{port}")
     print(f"  Public URL: {public_url}")
-    print("=" * 60)
-    print("  Access from your phone using the Public URL above")
     print("=" * 60 + "\n")
     return public_url
 
 
 def cleanup_ngrok():
-    """Disconnect all ngrok tunnels on exit."""
     ngrok.kill()
 
 

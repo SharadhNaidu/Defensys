@@ -1,55 +1,92 @@
 {% extends "layout.html" %}
+{% block title %}Defensys{% endblock %}
 {% block content %}
-<section class="panel" data-gate-panel>
-    <h1>Defensys Gate</h1>
-    <div class="row wrap">
-        <button type="button" class="button" data-action="unlock-gate">Unlock Gate</button>
-        <button type="button" class="button" data-action="toggle-feed">Show Live Feed</button>
-        <button type="button" class="button secondary" data-action="refresh-logs">Refresh Logs</button>
-    </div>
-    <p class="hint" data-gate-status>Ready. Press unlock to send the signal or view the live camera.</p>
-    <div class="live-feed" data-live-feed hidden>
-        <div class="live-feed-frame">
-            <img data-live-feed-img data-feed-src="{{ url_for('video_feed') }}" alt="Live camera feed (from Face Recognition)">
+
+<!-- ============ GATE TAB ============ -->
+<section class="tab-panel" data-tab-panel="gate" data-active>
+    <div class="section" data-gate-panel>
+        <div class="status-row">
+            <span class="pill ok" id="bt-pill">Bluetooth</span>
+            <span class="pill {% if surveillance_on %}warn{% endif %}" id="surv-pill">
+                Surveillance {{ 'on' if surveillance_on else 'off' }}
+            </span>
         </div>
-        <p class="hint">Live feed from Face Recognition system</p>
-    </div>
-    <div class="gate-logs" data-gate-logs>
-        <h2>Recent Gate Activity</h2>
-        {% if gate_logs %}
-        <ul>
-            {% for log in gate_logs %}
-            <li class="{% if 'face_recognition' in log.action %}face-unlock{% elif 'manual' in log.action %}manual-unlock{% endif %}">
-                {% if 'face_recognition' in log.action %}
-                <span class="icon">👤</span>
-                {% else %}
-                <span class="icon">🔑</span>
-                {% endif %}
-                <strong>{{ log.actor }}</strong>
-                <span class="action">→ {{ log.action.replace('_', ' ').title() }}</span>
-                <span class="timestamp">@ {{ log.created_at | datetimeformat }}</span>
-            </li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        <p class="hint">No unlocks recorded yet.</p>
-        {% endif %}
+
+        <button type="button" class="btn btn--block" data-action="unlock-gate">
+            Unlock Gate
+        </button>
+        <p class="hint" style="margin-top:10px" data-gate-status>
+            Press unlock to release the gate.
+        </p>
+
+        <div class="section" style="margin-top:24px">
+            <div class="toggle">
+                <div class="toggle__label">
+                    <span class="toggle__title">Surveillance Mode</span>
+                    <span class="toggle__sub">Record every detected face</span>
+                </div>
+                <button type="button"
+                        class="toggle__switch"
+                        data-action="toggle-surveillance"
+                        data-state="{{ '1' if surveillance_on else '0' }}"
+                        aria-label="Toggle surveillance">
+                    <span data-surveillance-label hidden>{{ 'ON' if surveillance_on else 'OFF' }}</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="section" style="margin-top:16px">
+            <div class="section__head">
+                <span class="section__title">Live Feed</span>
+                <button type="button" class="btn btn--ghost btn--sm" data-action="toggle-feed">Show</button>
+            </div>
+            <div class="live-feed" data-live-feed hidden>
+                <div class="live-feed-frame">
+                    <img data-live-feed-img data-feed-src="{{ url_for('video_feed') }}" alt="Camera feed">
+                </div>
+                <div class="live-feed-cap">Streaming from face recognition camera</div>
+            </div>
+        </div>
     </div>
 </section>
-<section class="panel">
-    <h1>Profiles</h1>
-    <div class="grid two">
-        <article class="card">
-            <h2>New profile</h2>
-            <form method="post" action="{{ url_for('create_profile') }}" enctype="multipart/form-data" class="stack" data-camera-form>
-                <label>
-                    <span>Name</span>
-                    <input type="text" name="name" required>
-                </label>
-                <label>
-                    <span>Upload photo</span>
-                    <input type="file" name="photo" accept="image/*">
-                </label>
+
+<!-- ============ FACES TAB ============ -->
+<section class="tab-panel" data-tab-panel="faces">
+    <div class="section">
+        <div class="section__head">
+            <span class="section__title">Recent Detections</span>
+            <button type="button" class="btn btn--ghost btn--sm" data-action="clear-detections">Clear</button>
+        </div>
+        <p class="empty" data-detections-empty {% if detections %}hidden{% endif %}>
+            No detections yet. Enable surveillance to start capturing.
+        </p>
+        <div class="det-grid" data-detections-grid>
+            {% for det in detections %}
+            <article class="det-card {% if det.name == 'Unknown' %}unknown{% endif %}">
+                <img src="{{ url_for('uploaded_file', filename=det.image_path) }}" alt="{{ det.name }}" loading="lazy">
+                <div class="det-meta">
+                    <span class="det-name">{{ det.name }}</span>
+                    <span class="det-time">{{ det.detected_at | datetimeformat }}</span>
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section__head">
+            <span class="section__title">Add Profile</span>
+        </div>
+        <div class="card">
+            <form method="post" action="{{ url_for('create_profile') }}" enctype="multipart/form-data" class="form" data-camera-form>
+                <div class="field">
+                    <label class="field__label" for="new-name">Name</label>
+                    <input id="new-name" type="text" name="name" required>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="new-photo">Upload photo (optional)</label>
+                    <input id="new-photo" type="file" name="photo" accept="image/*">
+                </div>
                 <div class="camera-block" data-camera-block>
                     <div class="camera-preview">
                         <video autoplay playsinline muted></video>
@@ -57,44 +94,70 @@
                     </div>
                     <input type="hidden" name="captured_image">
                     <div class="camera-actions">
-                        <button type="button" data-action="capture">Capture frame</button>
-                        <button type="button" data-action="clear" class="secondary">Clear</button>
+                        <button type="button" class="btn btn--ghost btn--sm" data-action="capture">Capture</button>
+                        <button type="button" class="btn btn--ghost btn--sm" data-action="clear">Reset</button>
                     </div>
-                    <p class="hint">Use the Pi camera for direct capture if no file is selected.</p>
+                    <p class="hint" style="margin-top:6px">Or capture directly with the device camera.</p>
                 </div>
-                <button type="submit">Save profile</button>
+                <button type="submit" class="btn btn--block">Save Profile</button>
             </form>
-        </article>
-        <article class="card">
-            <h2>Quick tips</h2>
-            <ul>
-                <li>Stay in good light before capturing.</li>
-                <li>Use the edit link to refresh names or photos later.</li>
-                <li>All text is rendered in Consolas for the monochrome brief.</li>
-            </ul>
-        </article>
+        </div>
     </div>
-</section>
-<section class="panel">
-    <h2>Existing profiles</h2>
-    {% if profiles %}
-    <div class="grid three">
-        {% for profile in profiles %}
-        <article class="card">
-            <img src="{{ url_for('uploaded_file', filename=profile.image_path) }}" alt="{{ profile.name }}" class="thumb">
-            <h3>{{ profile.name }}</h3>
-            <p class="timestamp">Updated {{ profile.updated_at | datetimeformat }}</p>
-            <div class="row">
-                <a class="button" href="{{ url_for('edit_profile', profile_id=profile.id) }}">Edit</a>
-                <form method="post" action="{{ url_for('delete_profile', profile_id=profile.id) }}" onsubmit="return confirm('Delete this profile?');">
-                    <button type="submit" class="secondary">Delete</button>
-                </form>
+
+    <div class="section">
+        <div class="section__head">
+            <span class="section__title">Profiles</span>
+        </div>
+        {% if profiles %}
+        <div class="profile-list">
+            {% for profile in profiles %}
+            <div class="profile-row">
+                <img src="{{ url_for('uploaded_file', filename=profile.image_path) }}" alt="{{ profile.name }}" loading="lazy">
+                <div class="profile-row__main">
+                    <span class="profile-row__name">{{ profile.name }}</span>
+                    <span class="profile-row__time">Updated {{ profile.updated_at | datetimeformat }}</span>
+                </div>
+                <div class="profile-row__actions">
+                    <a class="btn btn--ghost btn--sm" href="{{ url_for('edit_profile', profile_id=profile.id) }}">Edit</a>
+                    <form method="post" action="{{ url_for('delete_profile', profile_id=profile.id) }}" onsubmit="return confirm('Delete this profile?');">
+                        <button type="submit" class="btn btn--ghost btn--sm">Delete</button>
+                    </form>
+                </div>
             </div>
-        </article>
-        {% endfor %}
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="empty">No profiles enrolled yet.</p>
+        {% endif %}
     </div>
-    {% else %}
-    <p>No profiles yet. Add one above.</p>
-    {% endif %}
 </section>
+
+<!-- ============ ACTIVITY TAB ============ -->
+<section class="tab-panel" data-tab-panel="activity">
+    <div class="section">
+        <div class="section__head">
+            <span class="section__title">Gate Activity</span>
+            <button type="button" class="btn btn--ghost btn--sm" data-action="refresh-logs">Refresh</button>
+        </div>
+        <div data-gate-logs>
+            {% if gate_logs %}
+            <div class="log-list">
+                {% for log in gate_logs %}
+                <div class="log-row {% if 'face_recognition' in log.action %}face{% elif 'manual' in log.action %}manual{% endif %}">
+                    <span></span>
+                    <div class="log-row__main">
+                        <div class="log-row__actor">{{ log.actor }}</div>
+                        <div class="log-row__action">{{ log.action.replace('_', ' ').title() }}</div>
+                    </div>
+                    <div class="log-row__time">{{ log.created_at | datetimeformat }}</div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="empty">No unlocks recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
 {% endblock %}
